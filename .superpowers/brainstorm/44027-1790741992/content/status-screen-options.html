@@ -1,0 +1,34 @@
+<h2>Choose the normal status screen</h2>
+<p class="subtitle">After registration succeeds, the QR screen disappears automatically. These options show Wi‑Fi, MQTT, and gate activity without competing with the controls.</p>
+
+<div class="cards">
+  <div class="card" data-choice="status-dots" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#f5f7fb;padding:12px;color:#111827">
+      <div style="height:108px;display:flex;flex-direction:column;justify-content:center;gap:13px">
+        <div style="font:700 10px ui-monospace,monospace;letter-spacing:.1em">A1B2C3</div>
+        <div style="display:flex;gap:8px;font:700 9px ui-monospace,monospace"><span style="width:46px;padding:5px 3px;text-align:center;border-radius:4px;background:#c8f7e8;color:#075e49">● WIFI</span><span style="width:46px;padding:5px 3px;text-align:center;border-radius:4px;background:#c8f7e8;color:#075e49">● MQTT</span><span style="width:46px;padding:5px 3px;text-align:center;border-radius:4px;background:#e8edf4;color:#536273">○ HOLD</span></div>
+        <div style="font-size:9px;color:#667085">ready</div>
+      </div>
+    </div>
+    <div class="card-body"><h3>A · Quiet status</h3><p>Device ID and three compact indicators. A hold turns the third indicator amber and shows the remaining seconds.</p></div>
+  </div>
+
+  <div class="card" data-choice="status-bridge" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0b1220;padding:12px;color:#f4f7fb">
+      <div style="height:108px;display:flex;align-items:center;gap:14px">
+        <div style="width:93px;height:76px;position:relative;border-bottom:3px solid #5b6b84"><div style="position:absolute;left:6px;bottom:3px;width:20px;height:60px;border:3px solid #9aa8bf;border-bottom:0"></div><div style="position:absolute;right:6px;bottom:3px;width:20px;height:60px;border:3px solid #9aa8bf;border-bottom:0"></div><div style="position:absolute;left:29px;bottom:7px;width:35px;height:5px;background:#55e0bd;transform:rotate(-8deg);transform-origin:left center"></div></div>
+        <div style="font:700 9px ui-monospace,monospace;line-height:2"><div><span style="color:#55e0bd">●</span> WIFI</div><div><span style="color:#55e0bd">●</span> MQTT</div><div><span style="color:#f1bb62">●</span> HOLD 04s</div></div>
+      </div>
+    </div>
+    <div class="card-body"><h3>B · Bridge status</h3><p>A small bridge motif gives the idle screen personality, with the status indicators alongside it.</p></div>
+  </div>
+
+  <div class="card" data-choice="status-detailed" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#17120a;padding:12px;color:#fff4d7">
+      <div style="height:108px;display:flex;flex-direction:column;justify-content:center;gap:7px;font:700 9px ui-monospace,monospace"><div style="font-size:10px">DRAWBRIDGE · A1B2C3</div><div style="height:8px;background:#40331d;border-radius:4px;overflow:hidden"><div style="height:100%;width:72%;background:#d5b66d"></div></div><div style="color:#d5b66d">ONLINE · MQTT CONNECTED</div><div style="color:#a89878">LAST HEARTBEAT 00:04</div></div>
+    </div>
+    <div class="card-body"><h3>C · Detailed status</h3><p>Shows connection state and heartbeat timing. Useful for troubleshooting, but more technical and less glanceable.</p></div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:1rem">Choose the idle/status direction. Hold state can remain a temporary overlay on any of them.</p>

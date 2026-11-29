@@ -17,3 +17,4 @@ web/app-check-config.js
 playwright-report/
 test-results/
 firestore-debug.log
+.superpowers/brainstorm/*/state/

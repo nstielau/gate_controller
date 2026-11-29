@@ -1,0 +1,37 @@
+<h2>Choose the post-Wi‑Fi registration screen</h2>
+<p class="subtitle">Each option keeps the QR code large enough to scan from the small TFT and gives the user the device ID as a fallback.</p>
+
+<div class="cards">
+  <div class="card" data-choice="qr-first" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#f5f7fb;padding:12px">
+      <div style="height:108px;display:flex;gap:10px;align-items:center;color:#111827">
+        <div style="width:93px;height:93px;background-color:#fff;background-image:linear-gradient(45deg,#111 25%,transparent 25%,transparent 75%,#111 75%),linear-gradient(45deg,#111 25%,transparent 25%,transparent 75%,#111 75%);background-position:0 0,7px 7px;background-size:14px 14px;border:5px solid #fff;box-shadow:0 0 0 1px #111"></div>
+        <div style="font:700 9px ui-monospace,monospace;line-height:1.45"><div style="font-size:10px;margin-bottom:7px">SCAN TO<br>REGISTER</div><div style="word-break:break-all">A1B2C3</div><div style="color:#667085;margin-top:7px">WIFI OK</div></div>
+      </div>
+    </div>
+    <div class="card-body"><h3>A · QR first</h3><p>Largest scan target, with only the instruction, ID, and Wi‑Fi state beside it. Best for quick setup.</p></div>
+  </div>
+
+  <div class="card" data-choice="status-header" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#f5f7fb;padding:12px;color:#111827">
+      <div style="height:108px;display:flex;flex-direction:column;align-items:center;justify-content:space-between">
+        <div style="font:700 9px ui-monospace,monospace;letter-spacing:.1em">WIFI CONNECTED</div>
+        <div style="width:76px;height:76px;background-color:#fff;background-image:repeating-linear-gradient(0deg,#111 0 4px,transparent 4px 8px),repeating-linear-gradient(90deg,#111 0 4px,transparent 4px 8px);border:4px solid #fff;box-shadow:0 0 0 1px #111"></div>
+        <div style="font:700 9px ui-monospace,monospace">SCAN · A1B2C3</div>
+      </div>
+    </div>
+    <div class="card-body"><h3>B · Status header</h3><p>Shows the network state first, then a centered QR and a compact device ID. Clearer status, smaller scan target.</p></div>
+  </div>
+
+  <div class="card" data-choice="guided" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0b1220;padding:12px;color:#f4f7fb">
+      <div style="height:108px;display:flex;gap:11px;align-items:center">
+        <div style="width:83px;height:83px;background:#fff;background-image:linear-gradient(135deg,#111 25%,transparent 25%,transparent 75%,#111 75%),linear-gradient(315deg,#111 25%,transparent 25%,transparent 75%,#111 75%);background-size:16px 16px;border:4px solid #fff"></div>
+        <div style="font:700 8px ui-monospace,monospace;line-height:1.6"><div style="color:#7ee2c3">1 WIFI OK</div><div style="color:#f4f7fb">2 SCAN CODE</div><div style="color:#94a3b8">3 OPEN APP</div><div style="margin-top:5px;word-break:break-all">ID A1B2C3</div></div>
+      </div>
+    </div>
+    <div class="card-body"><h3>C · Guided steps</h3><p>Uses the right side for a three-step prompt. Most helpful for first-time setup, but the visual density is highest.</p></div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:1rem">Click a layout, or tell me if the registration screen should switch automatically once the claim is complete.</p>

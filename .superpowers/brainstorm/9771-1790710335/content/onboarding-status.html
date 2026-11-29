@@ -1,0 +1,39 @@
+<h2>Onboarding and TFT states</h2>
+<p class="subtitle">The web app waits while the device completes its one-time registration.</p>
+
+<div class="split">
+  <div class="mockup">
+    <div class="mockup-header">Drawbridge · Add device</div>
+    <div class="mockup-body">
+      <div class="label">Device ID</div>
+      <div class="mock-input">B3640C</div>
+      <div class="section" style="margin-top:14px">
+        <h3>Waiting for device</h3>
+        <p>The device is claimed for your account. Turn it on and connect it to Wi-Fi.</p>
+        <p class="subtitle">Checking every 3 seconds · expires in 1:58:42</p>
+      </div>
+      <button class="mock-button">Refresh now</button>
+    </div>
+  </div>
+  <div class="mockup">
+    <div class="mockup-header">Reverse TFT · 240×135</div>
+    <div class="mockup-body">
+      <div style="background:#101820;color:#f5f1dc;padding:16px;font-family:ui-monospace,monospace;min-height:280px">
+        <div style="color:#73d6c0;font-size:11px">DRAWBRIDGE</div>
+        <div style="font-size:18px;margin-top:25px">B3640C</div>
+        <div style="font-size:12px;margin-top:22px;color:#ffcc66">Waiting for Wi-Fi</div>
+        <div style="font-size:10px;margin-top:10px;color:#b5c1c7">Open Drawbridge to register</div>
+        <div style="margin-top:44px;color:#73d6c0;font-size:11px">Wi-Fi · MQTT · HOLD</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="options">
+  <div class="option" data-choice="minimal-status" onclick="toggleSelect(this)">
+    <div class="letter">A</div><div class="content"><h3>Minimal status</h3><p>ID, pairing state, Wi-Fi/MQTT/hold indicators, and short instructions. Recommended for a small 240×135 screen.</p></div>
+  </div>
+  <div class="option" data-choice="richer-status" onclick="toggleSelect(this)">
+    <div class="letter">B</div><div class="content"><h3>Richer status</h3><p>Add IP address, broker state, uptime, and error details for easier bench debugging.</p></div>
+  </div>
+</div>

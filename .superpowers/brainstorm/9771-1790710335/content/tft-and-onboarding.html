@@ -1,0 +1,34 @@
+<h2>Pairing flow</h2>
+<p class="subtitle">Which first-run experience feels right for a new Feather?</p>
+
+<div class="cards">
+  <div class="card" data-choice="screen-id-code" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup" style="background:#101820;color:#f5f1dc;padding:18px;min-height:190px;font-family:ui-monospace,monospace">
+        <div style="color:#73d6c0;font-size:11px">DRAWBRIDGE</div>
+        <div style="font-size:17px;margin-top:24px">Device ID</div>
+        <div style="font-size:25px;letter-spacing:3px;margin-top:8px">B3640C</div>
+        <div style="font-size:12px;margin-top:25px;color:#ffcc66">Pairing code: 481 927</div>
+        <div style="font-size:10px;margin-top:14px;color:#b5c1c7">Enter both in Drawbridge</div>
+      </div>
+    </div>
+    <div class="card-body"><h3>ID + pairing code</h3><p>Most secure. The web form asks for both values, then the device receives credentials.</p></div>
+  </div>
+  <div class="card" data-choice="screen-id-confirm" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup" style="background:#101820;color:#f5f1dc;padding:18px;min-height:190px;font-family:ui-monospace,monospace">
+        <div style="color:#73d6c0;font-size:11px">DRAWBRIDGE</div>
+        <div style="font-size:17px;margin-top:24px">Device ID</div>
+        <div style="font-size:25px;letter-spacing:3px;margin-top:8px">B3640C</div>
+        <div style="font-size:12px;margin-top:25px;color:#ffcc66">Open Drawbridge to pair</div>
+        <div style="font-size:10px;margin-top:14px;color:#b5c1c7">Waiting for approval…</div>
+      </div>
+    </div>
+    <div class="card-body"><h3>ID + approval</h3><p>The user enters the ID, then the device and browser complete a short approval exchange.</p></div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Suggested shared behavior</h3>
+  <p>The display boots with a short animation, shows the ID and pairing state, then switches to Wi-Fi, MQTT, and hold status. A registered device keeps its credentials and skips pairing on later boots.</p>
+</div>

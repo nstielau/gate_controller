@@ -1,0 +1,36 @@
+<h2>Large TFT QR layout</h2>
+<p class="subtitle">The QR gets the space it needs to scan reliably from a phone camera.</p>
+
+<div class="split">
+  <div class="mockup">
+    <div class="mockup-header">Reverse TFT · 240×135</div>
+    <div class="mockup-body">
+      <div style="background:#101820;color:#f5f1dc;padding:8px;font-family:ui-monospace,monospace;min-height:280px;display:flex;align-items:center;justify-content:center">
+        <div style="width:224px;height:119px;display:grid;grid-template-columns:112px 1fr;grid-template-rows:1fr auto;gap:5px;align-items:center">
+          <div style="background:white;padding:5px;width:112px;height:112px;display:grid;grid-template-columns:repeat(15,1fr);gap:1px">
+            <i style="background:#111;grid-area:1/1/6/6"></i><i style="background:#111;grid-area:1/11/6/16"></i><i style="background:#111;grid-area:11/1/16/6"></i>
+            <i style="background:#111;grid-area:2/2/5/5"></i><i style="background:#111;grid-area:2/12/5/15"></i><i style="background:#111;grid-area:12/2/15/5"></i>
+            <i style="background:#111;grid-area:6/6/8/8"></i><i style="background:#111;grid-area:6/10/9/12"></i><i style="background:#111;grid-area:8/8/10/10"></i><i style="background:#111;grid-area:9/12/11/16"></i><i style="background:#111;grid-area:12/7/16/9"></i><i style="background:#111;grid-area:11/11/14/14"></i><i style="background:#111;grid-area:14/9/16/11"></i>
+          </div>
+          <div style="align-self:center">
+            <div style="color:#73d6c0;font-size:11px">SCAN TO<br>REGISTER</div>
+            <div style="font-size:18px;letter-spacing:2px;margin-top:12px">B3640C</div>
+          </div>
+          <div style="grid-column:1/3;text-align:center;color:#73d6c0;font-size:9px">Wi-Fi · MQTT · HOLD</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mockup">
+    <div class="mockup-header">Information priority</div>
+    <div class="mockup-body">
+      <ol>
+        <li>QR code with a proper quiet zone</li>
+        <li>“Scan to register” instruction</li>
+        <li>Device ID as a manual fallback</li>
+        <li>Status indicators only after registration</li>
+      </ol>
+      <p class="subtitle">During boot, the screen can briefly show the animation, then settle on this pairing screen until registration succeeds.</p>
+    </div>
+  </div>
+</div>
