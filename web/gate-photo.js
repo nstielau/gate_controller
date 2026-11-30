@@ -47,7 +47,8 @@ export function createGatePhoto({gateway}) {
     file.disabled = !available || busy;
     remove.disabled = !available || busy;
     remove.hidden = !photo;
-    edit.textContent = photo ? "Change photo" : "Add photo";
+    edit.textContent = photo ? "📷✏️" : "Add photo";
+    edit.setAttribute("aria-label", photo ? "Change photo" : "Add photo");
     card.classList.toggle("has-photo", !!photo);
     view.hidden = !photo;
     image.hidden = !photo;

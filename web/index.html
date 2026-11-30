@@ -85,8 +85,6 @@
     <button id="device-onboarding-cancel" class="quiet" type="button">Cancel registration</button>
   </section>
   <section id="controls" hidden aria-label="Gate controls">
-    <label for="device">Your gate</label><select id="device"></select>
-    <p id="device-metric" class="hint device-metric"></p>
     <div id="gate-photo" class="gate-photo">
       <button id="gate-photo-view" type="button" aria-label="Enlarge gate photo" hidden><img id="gate-photo-image" alt="" hidden></button>
       <button id="gate-photo-edit" class="photo-edit" type="button">Add photo</button>
@@ -98,6 +96,8 @@
       <div class="photo-actions"><button id="gate-photo-remove" type="button" class="quiet" hidden>Remove photo</button><button id="gate-photo-cancel" type="button" class="quiet">Done</button></div>
     </div>
     <p id="gate-photo-status" class="hint" role="status" aria-live="polite"></p>
+    <select id="device" aria-label="Gate"></select>
+    <p id="device-metric" class="hint device-metric"></p>
     <p id="hold-countdown" hidden aria-live="polite"></p>
     <div class="buttons">
       <button data-duration="60"><strong>1</strong> minute</button>

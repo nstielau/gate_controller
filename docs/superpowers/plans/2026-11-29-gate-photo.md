@@ -27,3 +27,8 @@ Validated and deployed 2026-11-29: 157 host, 86 unit, 119 browser (one existing 
 50 local Firestore emulator tests; pre-commit and production auth/API checks pass.
 Commit e001044 contains the production feature. Real signed-in phone photo upload
 and device Wi-Fi/registration remain user acceptance checks.
+
+Approved refinement: use the Photo header design (third preview), with the image
+across the top of the controls card, gate selector beneath, no visible Your gate
+label, and a bottom-right 📷✏️ edit button retaining its accessible Change photo
+name. Empty-state Add photo remains labeled.

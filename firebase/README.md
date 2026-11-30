@@ -36,8 +36,8 @@ The app remembers the last selected authorized gate separately for each signed-i
 Google account on this browser. A registration QR or just-completed registration
 takes precedence; access changes safely fall back to an available gate.
 
-Use **Add photo** or **Change photo** above the duration buttons to upload a
-recognizable image. Photos are shared and editable by everyone currently assigned
+Use **Add photo** or the **📷✏️** button at the bottom right of the photo header
+to upload a recognizable image. The photo sits above the gate selector. Photos are shared and editable by everyone currently assigned
 to the enabled gate, like its nickname. Tap the photo to enlarge it; the editor
 also offers **Remove photo**. The phone resizes JPEG/PNG/WebP images before upload;
 the server applies orientation, removes metadata and stores a bounded JPEG in a
