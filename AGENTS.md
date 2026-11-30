@@ -87,10 +87,21 @@
   uncertain delivery. Never expose command IDs in device lists.
 - Hash/cache only public app assets, never auth helpers, API responses, or
   command POSTs. Keep zero minimum function instances and bounded timeouts.
+- Remember the last selected authorized gate per Google UID in localStorage.
+  A scanned pairing intent or just-completed registration takes precedence.
+  Recheck access on every load and fall back safely; never persist private data.
 - Gate nicknames are shared `devices/<id>.name` values. `renameGate` requires
   verified Google auth/App Check and checks current device access inside the
   write transaction. Update only `name`, validate 1–80 trimmed characters,
   and render as text. Renaming must never publish MQTT or modify routing.
+- Gate photos use private `gatePhotos/<id>` documents and App Check protected
+  callables with the same enabled-device/current UID/topic predicate as nicknames.
+  Recheck access inside the final transaction after image processing. Normalize
+  actual single-frame JPEG/PNG/WebP to bounded metadata-free JPEG, limit upload
+  decoder concurrency, and exclude image bytes from indexing. Never put photos in
+  public URLs, device lists, browser storage or service-worker caches. Clear photo
+  state on gate/account/offline transitions and guard late responses. Photo actions
+  never publish MQTT; image failures must leave gate controls usable.
 - Usage counts represent broker-accepted nonzero holds, not physical openings.
   Preserve `devices/<id>.holdCount`; private `usagePeople/<sha256(uid)>` and
   `devices/<id>/usagePeople/<sha256(uid)>` documents store UID/holdCount for
@@ -203,8 +214,9 @@
   D11/GPIO11, Wi-Fi D5/GPIO5, MQTT D6/GPIO6 and Hold D9/GPIO9. These match
   J2 pins 6/10/9/8 in `hardware/featherwing/generate.py`. D0/D1/D2 are buttons;
   never drive them as indicator outputs. Feather onboard LED is active HIGH.
-  The following D10/D0/D1/D2 mapping applies to XIAO. Feather OTA requires
-  explicit enrollment/opt-in and uses D1 held at hard reset for USB recovery. J3 is open collector: active control sinks OUT_OC to GND and
+  The following D10/D0/D1/D2 mapping applies to XIAO. Feather OTA uses D1 held at hard reset for USB recovery. USB base 1.0.16
+  defaults to automatic OTA enrollment after trusted registration; older bases
+  retain explicit enrollment/opt-in. J3 is open collector: active control sinks OUT_OC to GND and
   does not provide a HIGH output voltage. Use `TEST_ARGS='--hold-pin D9'` with
   passive hardware checks on Feather.
 
@@ -350,8 +362,10 @@
 # OTA and application administrators
 
 - Read `docs/ota-operations.md` for actual behavior; `docs/ota-upgrades.md` is
-  the earlier proposal. OTA is disabled until USB enrollment and explicit opt-in.
-  Supported opt-in platforms are XIAO ESP32S3 and Reverse TFT Feather on CP10
+  the earlier proposal. USB base 1.0.16 automatically enrolls supported, physically
+  bound boards through private-proof registration/maintenance and activates only
+  after a durable registration ACK at idle. Explicit OTA_ENABLED=0 opts out.
+  Older bases require USB enrollment and explicit opt-in. Supported platforms are XIAO ESP32S3 and Reverse TFT Feather on CP10
   after USB base 1.0.15. API2 releases require loader 1.1.0, matching enrolled/
   reported board and latest reported base >=1.0.15. Legacy API1 stays XIAO-only.
 - `drawbridge.py` owns application policy; `code.py` owns physical hold leases,
@@ -396,7 +410,12 @@
   policy/indicators. `device_display.py` is only the root recovery app import
   shim; future UI edits belong in the app. Base owns all pin sampling/writes,
   physical leases, credentials, network/provisioning and loader/rollback.
-- Opt-in/enrollment/approved release assignment are per board. Publishing a
+- Enrollment and approved release assignment are per board. Base 1.0.16 defaults
+  to OTA-ready after registration; a new target remains paused/unassigned. Never
+  rotate an existing settings/NVM token, revive revoked metadata, or bypass
+  otaAutoDisabled/otaDisabled during automatic enrollment. Physical maintenance
+  wins even before enrollment. An activation reset must drain MQTT and recheck
+  the hold lease; do not reset during a hold/trial/pending setup. Publishing a
   release never advances the fleet. API2 needs matching otaBoardId and newest
   observation.boardId/baseVersion >=1.0.15; never infer missing metadata. Existing
   990 Butterfield/XIAO assignments remain unchanged unless explicitly requested.

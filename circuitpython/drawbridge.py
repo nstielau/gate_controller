@@ -6,7 +6,7 @@ This interface is a coding boundary, not a Python security sandbox.
 
 import json
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 APP_API_VERSION = 2
 
 
@@ -227,7 +227,7 @@ class DisplayState:
 
 
 class ReverseTFT:
-    """Best-effort display renderer; missing display libraries never block control."""
+    """Render app views; display errors propagate to the loader for rollback."""
 
     def __init__(self, display=None, device_id=""):
         self.display = display
@@ -252,115 +252,11 @@ class ReverseTFT:
             self._status_labels = None
             self._website_visible = False
 
-    def show_boot(self):
-        if self.display is None:
-            return
+    def _brand_group(self):
         import displayio
         import terminalio
         from adafruit_display_text import label
 
-        group = displayio.Group()
-        group.append(label.Label(terminalio.FONT, text="DRAWBRIDGE", color=0xFFFFFF, x=4, y=24))
-        group.append(label.Label(terminalio.FONT, text="starting...", color=0xFFFFFF, x=4, y=48))
-        self._show_group(group)
-
-    def show_setup(self, ssid):
-        if self.display is None:
-            return
-        import displayio
-        import terminalio
-        from adafruit_display_text import label
-
-        group = displayio.Group()
-        for text, y in (
-            ("DRAWBRIDGE WIFI SETUP", 16),
-            (ssid, 42),
-            ("Open 192.168.4.1", 66),
-            ("Add / update networks", 90),
-        ):
-            group.append(label.Label(terminalio.FONT, text=text, color=0xFFFFFF, x=4, y=y))
-        self._show_group(group)
-
-    def show_qr(self, code=None, phase=None):
-        if self.display is None:
-            return
-        import displayio
-        import terminalio
-        from adafruit_display_text import label
-
-        matrix = qr_matrix(registration_qr_url(self.state.device_id, code))
-        size = len(matrix)
-        scale = max(1, min(3, (self.display.height - 37) // size))
-        width = size * scale
-        bitmap = displayio.Bitmap(width, width, 2)
-        palette = displayio.Palette(2)
-        palette[0] = 0xFFFFFF
-        palette[1] = 0x000000
-        for y, row in enumerate(matrix):
-            for x, dark in enumerate(row):
-                if dark:
-                    for dy in range(scale):
-                        for dx in range(scale):
-                            bitmap[x * scale + dx, y * scale + dy] = 1
-        group = displayio.Group()
-        qr_x = self.display.width - width - 4
-        qr_y = 15
-        center_x = qr_x + width // 2
-        group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=qr_x, y=qr_y))
-        group.append(
-            label.Label(
-                terminalio.FONT,
-                text="Scan to Register",
-                color=0xFFFFFF,
-                anchor_point=(0.5, 0.5),
-                anchored_position=(center_x, 7),
-            )
-        )
-        group.append(
-            label.Label(
-                terminalio.FONT,
-                text=self.state.device_id,
-                color=0xFFFFFF,
-                scale=2,
-                anchor_point=(0.5, 0.5),
-                anchored_position=(center_x, 123),
-            )
-        )
-        for text, y in (("Hold", 64), ("D1 + RESET", 80), ("Add Wi-Fi", 96)):
-            group.append(label.Label(terminalio.FONT, text=text, color=0xFFFFFF, x=4, y=y))
-        for line, text in enumerate(phase or ("Scan QR", "to pair")):
-            y = 14 + line * 15
-            group.append(label.Label(terminalio.FONT, text=text, color=0xFFFFFF, x=4, y=y))
-        self._show_group(group)
-
-    def show_registration(self, phase, code):
-        self.show_qr(code, phase)
-
-    def show_notice(self, title, detail):
-        if self.display is None:
-            return
-        import displayio
-        import terminalio
-        from adafruit_display_text import label
-
-        group = displayio.Group()
-        for text, y in (("DRAWBRIDGE", 20), (title, 55), (detail, 85)):
-            group.append(label.Label(terminalio.FONT, text=text, color=0xFFFFFF, x=4, y=y))
-        self._show_group(group)
-
-    def show_website(self):
-        if self.display is None:
-            return
-        if self._website_visible and self.display.root_group is self.group:
-            return
-        import displayio
-        import terminalio
-        from adafruit_display_text import label
-
-        matrix = qr_matrix(APP_URL)
-        size = len(matrix)
-        scale = max(1, min(3, (self.display.height - 50) // size))
-        width = size * scale
         background = displayio.Bitmap(self.display.width, self.display.height, 2)
         colors = displayio.Palette(2)
         colors[0], colors[1] = 0xF3F4EB, 0x173F35
@@ -381,6 +277,145 @@ class ReverseTFT:
                 y=15,
             )
         )
+        return group
+
+    def _qr_tile(self, matrix, max_size, center_x, y):
+        import displayio
+
+        size = len(matrix)
+        if size > max_size:
+            raise ValueError("QR does not fit display")
+        scale = min(3, max_size // size)
+        width = size * scale
+        bitmap = displayio.Bitmap(width, width, 2)
+        palette = displayio.Palette(2)
+        palette[0], palette[1] = 0xFFFFFF, 0x000000
+        for row_y, row in enumerate(matrix):
+            for x, dark in enumerate(row):
+                if dark:
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            bitmap[x * scale + dx, row_y * scale + dy] = 1
+        return displayio.TileGrid(bitmap, pixel_shader=palette, x=center_x - width // 2, y=y)
+
+    def show_boot(self):
+        if self.display is None:
+            return
+        import terminalio
+        from adafruit_display_text import label
+
+        group = self._brand_group()
+        group.append(
+            label.Label(terminalio.FONT, text="Starting...", color=0x173F35, scale=2, x=10, y=62)
+        )
+        group.append(label.Label(terminalio.FONT, text="Getting ready", color=0x66736B, x=10, y=94))
+        self._show_group(group)
+
+    def show_setup(self, ssid):
+        if self.display is None:
+            return
+        import terminalio
+        from adafruit_display_text import label
+
+        group = self._brand_group()
+        for text, x, y, scale, color in (
+            ("Join Wi-Fi", 10, 46, 2, 0x173F35),
+            (ssid, 10, 70, 1, 0x173F35),
+            ("Then open", 10, 94, 1, 0x66736B),
+            ("192.168.4.1", 10, 119, 2, 0x173F35),
+        ):
+            group.append(
+                label.Label(terminalio.FONT, text=text, color=color, scale=scale, x=x, y=y)
+            )
+        for text, y in (("Then scan", 42), ("Join Wi-Fi first", 128)):
+            group.append(
+                label.Label(
+                    terminalio.FONT,
+                    text=text,
+                    color=0x66736B,
+                    anchor_point=(0.5, 0.5),
+                    anchored_position=(192, y),
+                )
+            )
+        group.append(self._qr_tile(qr_matrix("http://192.168.4.1"), 70, 192, 54))
+        self._show_group(group)
+
+    def show_qr(self, code=None, phase=None):
+        if self.display is None:
+            return
+        import terminalio
+        from adafruit_display_text import label
+
+        group = self._brand_group()
+        center_x = 188
+        group.append(
+            label.Label(
+                terminalio.FONT,
+                text="Scan to Register",
+                color=0x173F35,
+                anchor_point=(0.5, 0.5),
+                anchored_position=(center_x, 41),
+            )
+        )
+        # The secure URL needs 1px modules beneath the common 32px header.
+        # Preserve the complete matrix, including all four quiet-zone modules.
+        group.append(
+            self._qr_tile(
+                qr_matrix(registration_qr_url(self.state.device_id, code)),
+                self.display.height - 79,
+                center_x,
+                49,
+            )
+        )
+        group.append(
+            label.Label(
+                terminalio.FONT,
+                text=self.state.device_id,
+                color=0x173F35,
+                scale=2,
+                anchor_point=(0.5, 0.5),
+                anchored_position=(center_x, 121),
+            )
+        )
+        progress = phase or ("Scan QR", "to register")
+        for text, y in zip(progress, (51, 76)):
+            # Longer states (e.g. "Connection OK") must stay left of the QR.
+            scale = 2 if y == 51 and len(text) <= 10 else 1
+            group.append(
+                label.Label(terminalio.FONT, text=text, color=0x173F35, scale=scale, x=10, y=y)
+            )
+        for text, y in (("Add Wi-Fi", 98), ("D1 + RESET", 115)):
+            group.append(label.Label(terminalio.FONT, text=text, color=0x66736B, x=10, y=y))
+        self._show_group(group)
+
+    def show_registration(self, phase, code):
+        self.show_qr(code, phase)
+
+    def show_notice(self, title, detail):
+        if self.display is None:
+            return
+        import terminalio
+        from adafruit_display_text import label
+
+        group = self._brand_group()
+        group.append(label.Label(terminalio.FONT, text=title, color=0x173F35, scale=2, x=10, y=60))
+        group.append(label.Label(terminalio.FONT, text=detail, color=0x66736B, x=10, y=92))
+        self._show_group(group)
+
+    def show_website(self):
+        if self.display is None:
+            return
+        if self._website_visible and self.display.root_group is self.group:
+            return
+        import displayio
+        import terminalio
+        from adafruit_display_text import label
+
+        matrix = qr_matrix(APP_URL)
+        size = len(matrix)
+        scale = max(1, min(3, (self.display.height - 50) // size))
+        width = size * scale
+        group = self._brand_group()
         bitmap = displayio.Bitmap(width, width, 2)
         palette = displayio.Palette(2)
         palette[0], palette[1] = 0xFFFFFF, 0x000000
@@ -431,31 +466,10 @@ class ReverseTFT:
             if self._status_labels["footer"].text != footer:
                 self._status_labels["footer"].text = footer
             return
-        import displayio
         import terminalio
         from adafruit_display_text import label
 
-        group = displayio.Group()
-        background = displayio.Bitmap(self.display.width, self.display.height, 2)
-        palette = displayio.Palette(2)
-        palette[0] = 0xF3F4EB
-        palette[1] = 0x173F35
-        for y in range(32):
-            for x in range(self.display.width):
-                background[x, y] = 1
-        group.append(displayio.TileGrid(background, pixel_shader=palette))
-        group.append(
-            label.Label(terminalio.FONT, text="Drawbridge", color=0xF3F4EB, scale=2, x=10, y=15)
-        )
-        group.append(
-            label.Label(
-                terminalio.FONT,
-                text=self.state.device_id,
-                color=0xF3F4EB,
-                x=self.display.width - 44,
-                y=15,
-            )
-        )
+        group = self._brand_group()
         values = {}
         for title, value, active, y in rows:
             group.append(

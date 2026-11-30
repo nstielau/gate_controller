@@ -32,6 +32,22 @@ To name a gate, select it and tap **Edit nickname**, enter a name, then tap
 persist across visits. Any assigned user can rename an enabled gate. Names
 must contain 1–80 characters; renaming does not send an MQTT command.
 
+The app remembers the last selected authorized gate separately for each signed-in
+Google account on this browser. A registration QR or just-completed registration
+takes precedence; access changes safely fall back to an available gate.
+
+Use **Add photo** or **Change photo** above the duration buttons to upload a
+recognizable image. Photos are shared and editable by everyone currently assigned
+to the enabled gate, like its nickname. Tap the photo to enlarge it; the editor
+also offers **Remove photo**. The phone resizes JPEG/PNG/WebP images before upload;
+the server applies orientation, removes metadata and stores a bounded JPEG in a
+private `gatePhotos/<id>` document. Only authenticated, App Check protected
+`getGatePhoto` / `updateGatePhoto` calls can read/write it, with current device
+access checked transactionally. Photos are never public URLs or cached offline,
+and photo operations never issue gate commands. Photo loading errors leave gate
+controls available. The upload function limits concurrency to one decoder per
+256 MiB instance; the image field is excluded from Firestore indexing.
+
 To share a gate, select it, open the profile dropdown, and choose **Invite to
 device**. Enter the person's Google account email and select **Grant access**.
 Anyone with current access to an enabled gate can invite others to that gate.
@@ -85,6 +101,14 @@ Then scan the board QR, sign in, and confirm **Register** (nickname optional).
 The browser waits while the board retrieves its encrypted/retryable credentials,
 saves them and subscribes to MQTT. Controls become available after its final
 acknowledgment. Browser registration never publishes a gate command.
+
+With USB base 1.0.16, registration also makes a physically bound supported board
+OTA-ready by default. The private token stays in encrypted server provisioning
+and device NVM, never browser responses. Activation waits for durable registration
+ACK and idle state. New firmware targets stay paused/unassigned; each board still
+needs an explicit approved version assignment. Existing bases require a USB
+upgrade for this default. `OTA_ENABLED=0` opts out, and existing/manual or revoked
+OTA identities are preserved. See [OTA operations](../docs/ota-operations.md).
 
 Firebase Hosting serves bundled HTML/JS/CSS. Google Authentication identifies
 the user; reCAPTCHA Enterprise App Check protects all callable functions.

@@ -1,3 +1,4 @@
+import {createGatePhoto} from "./gate-photo.js";
 import {createAdminView} from "./admin.js";
 import {createGateway} from "./gateway.js";
 import {capturePairingIntent, savePairingIntent, validPairingIntent} from "./pairing.mjs";
@@ -11,14 +12,16 @@ let pairingIntent = aliasOrigin ? null : capturePairingIntent({href: location.hr
 let scanRequested = initialUrl.searchParams.has("device_id") || initialUrl.searchParams.has("d") || !!pairingIntent;
 const buttons = [...document.querySelectorAll("[data-duration]")];
 let gateway, user, busy = false, devices = [], generation = 0;
+let selectedGateId = null;
+const gatePhoto = createGatePhoto({gateway: () => gateway});
 let savingNickname = false;
 let inviting = false;
 let claiming = false;
 let claimTimer;
 let countdownTimer;
-const adminView = createAdminView({gateway: () => gateway, onClose: () => { controls.hidden = !user || !devices.length; }});
+const adminView = createAdminView({gateway: () => gateway, onClose: () => { controls.hidden = !user || !devices.length; render(); }});
 $("#admin-open").onclick = async () => {
-  closeAccountMenu(); controls.hidden = true; state.hidden = true;
+  closeAccountMenu(); controls.hidden = true; state.hidden = true; render();
   try { await adminView.open(); } catch (error) { result.textContent = error.message; }
 };
 function showLoading(message) {
@@ -46,6 +49,15 @@ function closeInvite() {
   $("#invite-email").value = "";
   $("#invite-result").textContent = "";
   $("#invite-share").hidden = true;
+}
+function lastGateStorageKey(uid) { return `drawbridge.lastGate.${uid}`; }
+function rememberSelectedGate() {
+  if (!user || controls.hidden || !devices.some(device => device.id === $("#device").value)) return;
+  // Keep the choice in memory even when browser storage is unavailable.
+  selectedGateId = $("#device").value;
+  if (user.uid) {
+    try { localStorage.setItem(lastGateStorageKey(user.uid), selectedGateId); } catch {}
+  }
 }
 function stopClaimPolling() {
   clearInterval(claimTimer);
@@ -204,9 +216,11 @@ function render() {
   $("#device-claim").disabled = claiming || !online || !user || !validPairingIntent(pairingIntent);
   $("#device-onboarding-nickname").disabled = claiming;
   $("#update").disabled = working;
+  gatePhoto.sync({user, device: devices.find(device => device.id === $("#device").value), active: !controls.hidden, online});
   renderHold();
 }
 async function loadDevices(preferredId) {
+  gatePhoto.reset();
   claiming = false;
   closeNickname();
   closeInvite();
@@ -227,7 +241,7 @@ async function loadDevices(preferredId) {
     gateway.adminSession().then(session => {
       if (current === generation) $("#admin-open").hidden = !session.isAdmin;
     }).catch(() => {});
-    const previousId = preferredId || $("#device").value;
+    const previousId = preferredId || selectedGateId;
     $("#device").replaceChildren(...devices.map(device => new Option(device.name, device.id)));
     if (devices.some(device => device.id === previousId)) $("#device").value = previousId;
     controls.hidden = devices.length === 0;
@@ -245,6 +259,7 @@ async function loadDevices(preferredId) {
         pollClaim(pairingIntent, current);
       }
     } else closeOnboarding();
+    rememberSelectedGate();
   } catch (error) {
     if (current !== generation) return;
     state.hidden = false;
@@ -261,9 +276,10 @@ $("#device-onboarding-cancel").onclick = () => {
   clearPairing(); closeOnboarding();
   controls.hidden = !user || !devices.length;
   state.hidden = !!devices.length;
+  rememberSelectedGate();
   render();
 };
-$("#device").onchange = () => { closeNickname(); closeInvite(); renderHold(); renderDeviceMetric(); };
+$("#device").onchange = () => { rememberSelectedGate(); closeNickname(); closeInvite(); renderHold(); renderDeviceMetric(); render(); };
 $("#device-onboarding-form").onsubmit = async event => {
   event.preventDefault();
   if (claiming || !navigator.onLine || !user) return;
@@ -399,6 +415,14 @@ render();
 try {
   gateway = await createGateway();
   gateway.onUser(next => {
+    gatePhoto.reset();
+    if (next?.uid !== user?.uid) {
+      // A different account must never inherit the old dropdown selection.
+      selectedGateId = null;
+      if (next?.uid) {
+        try { selectedGateId = localStorage.getItem(lastGateStorageKey(next.uid)); } catch {}
+      }
+    }
     adminView.close();
     $("#admin-open").hidden = true;
     user = next;

@@ -27,6 +27,14 @@ from gate_mqtt import GateMQTT, NETWORK_SECONDS
 from drawbridge import Indicators, create_app, APP_VERSION
 from gate_hold import HoldState
 from gate_base import BASE_VERSION
+from gate_ota_config import (
+    read_config,
+    ota_enabled,
+    auto_allowed,
+    automatic_identity,
+    apply_ota,
+    valid_token,
+)
 from device_enrollment import (
     apply_registration,
     registration_payload,
@@ -111,6 +119,7 @@ registration_phase = None
 ui_buttons = []
 next_boot_setup = False
 application_ui = None
+ota_activation_boot = None
 
 
 class Platform:
@@ -146,10 +155,8 @@ def initialize_application(allow_ota=True):
     global ota_trial_started, ota_state, watchdog_timer, ota_next_check
     global application_ui, display
     factory = create_app
-    if (
-        allow_ota
-        and os.getenv("OTA_ENABLED") in (1, "1")
-        and board.board_id in ("seeed_xiao_esp32_s3_sense", "adafruit_feather_esp32s3_reverse_tft")
+    if allow_ota and ota_enabled(
+        os.getenv("OTA_ENABLED"), load_config(), device_suffix().lower(), board.board_id
     ):
         import storage
 
@@ -240,12 +247,21 @@ def ota_service(runtime, client):
 
     try:
         if ota_http is None:
-            if os.getenv("OTA_DEVICE_ID") != device_suffix().lower():
+            identity = automatic_identity(load_config(), device_suffix().lower(), board.board_id)
+            if os.getenv("OTA_ENABLED") in (1, "1") and (
+                os.getenv("OTA_DEVICE_ID") or os.getenv("OTA_TOKEN")
+            ):
+                if os.getenv("OTA_DEVICE_ID") != device_suffix().lower() or not valid_token(
+                    os.getenv("OTA_TOKEN")
+                ):
+                    raise ValueError("ota_identity_mismatch")
+                identity = {"token": os.getenv("OTA_TOKEN")}
+            if identity is None:
                 raise ValueError("ota_identity_mismatch")
             ota_http = DeviceHTTP(
                 adafruit_connection_manager.get_radio_socketpool(wifi.radio),
                 device_suffix().lower(),
-                os.getenv("OTA_TOKEN") or "",
+                identity["token"],
             )
         response = ota_http.request(
             "manifest", service, lambda r: None if r.status == 204 else r.json()
@@ -358,31 +374,7 @@ def default_topic(message_kind):
 
 def load_config():
     """Return saved configuration and migrate the earlier Wi-Fi-only record."""
-    nvm = microcontroller.nvm
-    magic = bytes(nvm[: len(CONFIG_MAGIC)])
-    if magic == CONFIG_MAGIC:
-        limit = CONFIG_SIZE
-        start = len(CONFIG_MAGIC) + 2
-        size = int.from_bytes(bytes(nvm[len(CONFIG_MAGIC) : start]), "big")
-    elif magic in (OLD_CONFIG_MAGIC, b"GATE2"):
-        limit = OLD_CONFIG_SIZE if magic == OLD_CONFIG_MAGIC else CONFIG_SIZE
-        start = len(CONFIG_MAGIC) + 1
-        size = nvm[len(CONFIG_MAGIC)]
-    else:
-        return None
-
-    if size == 0 or size > limit - start:
-        return None
-
-    try:
-        config = json.loads(bytes(nvm[start : start + size]).decode("utf-8"))
-        if not isinstance(config, dict) or not (
-            config.get("ssid") or isinstance(config.get("wifi_networks"), list)
-        ):
-            return None
-        return config
-    except (ValueError, UnicodeError):
-        return None
+    return read_config(microcontroller.nvm)
 
 
 def add_settings_credentials(config):
@@ -740,6 +732,7 @@ def registration_request(pool, config, action=None):
                 app_version=ota_version,
                 base_version=BASE_VERSION,
                 board_id=str(board.board_id),
+                ota_auto=auto_allowed(os.getenv("OTA_ENABLED")),
             ),
             timeout=8 if action else 25,
         )
@@ -774,7 +767,9 @@ def registration_request(pool, config, action=None):
             return data
         if data.get("deviceId") != device_suffix().lower():
             raise ValueError("registration device mismatch")
-        return apply_registration(config, data)
+        return apply_ota(
+            apply_registration(config, data), data, device_suffix().lower(), board.board_id
+        )
     finally:
         if response is not None:
             response.close()
@@ -782,9 +777,11 @@ def registration_request(pool, config, action=None):
 
 def complete_registration(pool, config):
     global display_onboarding, display_last_status
-    if registration_request(pool, config, "complete") is None:
+    response = registration_request(pool, config, "complete")
+    if response is None:
         return False
-    updated = dict(config, registration_acknowledged=True)
+    updated = apply_ota(config, response, device_suffix().lower(), board.board_id)
+    updated["registration_acknowledged"] = True
     save_config(updated)
     config.update(updated)
     display_onboarding = False
@@ -801,6 +798,11 @@ def check_maintenance(pool, config, client):
     if hold.active(time.monotonic()) or (ota_store is not None and ota_store.state["trial"]):
         return False
     data = registration_request(pool, config, "maintenance")
+    if data and "ota" in data:
+        updated = apply_ota(config, data, device_suffix().lower(), board.board_id)
+        if updated != config:
+            save_config(updated)
+            config.update(updated)
     reset = data.get("restartSetup") if data else None
     if not reset or reset["state"] != "pending":
         return False
@@ -814,6 +816,52 @@ def check_maintenance(pool, config, client):
     display_onboarding = True
     client.close()
     log_event("setup_reset_pending")
+    return True
+
+
+def activate_registered_ota(config, client):
+    """Activate durable enrollment at idle, preserving physical recovery sessions."""
+    global ota_activation_boot
+    if (
+        ota_activation_boot is False
+        or ota_store is not None
+        or not auto_allowed(os.getenv("OTA_ENABLED"))
+        or client is None
+        or config.get("setup_reset_pending")
+        or hold.active(time.monotonic())
+        or automatic_identity(config, device_suffix().lower(), board.board_id) is None
+    ):
+        return False
+    # boot.py runs only at hard reset. Its current boot marker preserves a
+    # physical maintenance session even after the recovery button is released.
+    if ota_activation_boot is None:
+        import storage
+
+        ota_activation_boot = False
+        try:
+            with open("/boot_out.txt") as source:
+                markers = [
+                    line.strip()
+                    for line in source.read(2048).splitlines()
+                    if line.startswith("GATE_BOOT mode=")
+                ]
+            readonly = storage.getmount("/").readonly
+            ota_activation_boot = (markers == ["GATE_BOOT mode=usb"] and readonly) or (
+                markers == ["GATE_BOOT mode=ota"] and not readonly
+            )
+        except (OSError, RuntimeError):
+            pass
+    if not ota_activation_boot:
+        return False
+    saved = load_config()
+    if automatic_identity(saved, device_suffix().lower(), board.board_id) != config.get("ota"):
+        return False
+    client.poll()  # A command received during HTTPS must win over activation.
+    if hold.active(time.monotonic()):
+        return False
+    client.close()
+    log_event("ota_activation_restart")
+    microcontroller.reset()  # Re-run boot.py before changing filesystem ownership.
     return True
 
 
@@ -1187,6 +1235,7 @@ def run_configured_controller(pool, config):
                         next_attempt = 0
                         continue
                 next_maintenance = time.monotonic() + 20
+            activate_registered_ota(config, client)
             ota_service(runtime, client)
         except (ConnectionError, MQTT.MMQTTException, OSError) as error:
             # ValueError is a programming/configuration error, not a network failure.

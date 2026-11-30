@@ -4,9 +4,12 @@ export async function createGateway() {
   if (scenario === "loading") await new Promise(resolve => { window.__releaseGateway = resolve; });
   if (scenario === "startup-failure") throw new Error("Gateway initialization failed");
   let callback;
+  const operator = {uid: "test-operator", email: "operator@example.test", photoURL: "https://example.test/profile.jpg"};
+  window.__setTestUser = next => callback(next);
   let claimPolls = 0;
   let devices = ["claim-success", "claim-expired"].includes(scenario)
     ? [] : [{id: "test-device", name: "Garden gate"}, {id: "second-device", name: "Driveway"}];
+  window.__setTestDevices = next => { devices = next; };
   return {
     async createDeviceClaim(data) {
       window.__claims ||= []; window.__claims.push({...data});
@@ -19,8 +22,8 @@ export async function createGateway() {
       window.__claimPolls = claimPolls;
       if (scenario === "claim-awaiting-setup") return {deviceId: data.deviceId, state: "awaiting_setup", owned: true};
       if (scenario === "claim-expired") return {deviceId: data.deviceId, state: "expired", expiresAtMs: Date.now() - 1};
-      if (scenario === "claim-success" && claimPolls === 2) return {deviceId: data.deviceId, state: "provisioning"};
-      if (scenario === "claim-success" && claimPolls >= 3) {
+      if (["claim-success", "claim-success-existing"].includes(scenario) && claimPolls === 2) return {deviceId: data.deviceId, state: "provisioning"};
+      if (["claim-success", "claim-success-existing"].includes(scenario) && claimPolls >= 3) {
         if (!devices.some(device => device.id === data.deviceId)) devices.push({id: data.deviceId, name: data.deviceId});
         return {deviceId: data.deviceId, state: "registered"};
       }
@@ -71,13 +74,32 @@ export async function createGateway() {
       if (data.action === "pauseFirmware") window.__target = {enabled: false, sequence: 2};
       return {ok: true};
     },
-    onUser(fn) { callback = fn; fn((scenario === "signed-out" || (scenario === "claim-login-redirect" && !sessionStorage.getItem("test.signedIn"))) ? null : {email: "operator@example.test", photoURL: "https://example.test/profile.jpg"}); },
-    async signIn() { if (scenario === "claim-login-redirect") { sessionStorage.setItem("test.signedIn", "1"); location.assign("/"); return; } callback({email: "operator@example.test", photoURL: "https://example.test/profile.jpg"}); },
+    onUser(fn) { callback = fn; fn((scenario === "signed-out" || (scenario === "claim-login-redirect" && !sessionStorage.getItem("test.signedIn"))) ? null : operator); },
+    async signIn() { if (scenario === "claim-login-redirect") { sessionStorage.setItem("test.signedIn", "1"); location.assign("/"); return; } callback(operator); },
     async signOut() { callback(null); },
     async listDevices() {
       if (scenario === "loading") await new Promise(resolve => { window.__releaseDevices = resolve; });
       if (scenario === "load-failure") throw new Error("Reconnect and refresh access.");
       return {devices: scenario === "unauthorized" ? [] : devices};
+    },
+    async getGatePhoto({deviceId}) {
+      window.__photoReads ||= []; window.__photoReads.push(deviceId);
+      const photo = structuredClone(window.__photos?.[deviceId] || null);
+      if (window.__delayPhotoRead) return await new Promise(resolve => {
+        window.__releasePhotoReads ||= []; window.__releasePhotoReads.push(resolve);
+      });
+      if (window.__failPhotoRead) throw Object.assign(new Error("Photo access denied"), {code: "functions/permission-denied"});
+      return {deviceId, photo};
+    },
+    async updateGatePhoto(data) {
+      window.__photoUpdates ||= []; window.__photoUpdates.push({...data});
+      if (window.__delayPhotoUpdate) await new Promise(resolve => { window.__releasePhotoUpdate = resolve; });
+      if (window.__denyPhotoUpdate) throw Object.assign(new Error("Photo access denied"), {code: "functions/permission-denied"});
+      if (window.__failPhotoUpdate) throw new Error("Photo unavailable");
+      window.__photos ||= {};
+      const photo = data.dataUrl ? {version: String(window.__photoUpdates.length), dataUrl: data.dataUrl} : null;
+      window.__photos[data.deviceId] = photo;
+      return {deviceId: data.deviceId, photo};
     },
     async renameGate({deviceId, nickname}) {
       if (scenario === "failure") throw new Error("Network disconnected");

@@ -33,6 +33,8 @@ export async function createGateway() {
     signOut: () => signOut(auth),
     listDevices: async () => (await list({})).data,
     holdGate: async data => (await hold(data)).data,
+    getGatePhoto: async data => (await httpsCallable(functions, "getGatePhoto", {timeout: 30000})(data)).data,
+    updateGatePhoto: async data => (await httpsCallable(functions, "updateGatePhoto", {timeout: 30000})(data)).data,
     renameGate: async data => (await rename(data)).data,
     createDeviceClaim: async data => (await createDeviceClaim(data)).data,
     deviceClaimStatus: async data => (await deviceClaimStatus(data)).data

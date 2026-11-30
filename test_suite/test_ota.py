@@ -202,6 +202,9 @@ class BootstrapTests(unittest.TestCase):
                 "board": SimpleNamespace(
                     board_id=board_id, D9="xiao-recovery", D1="feather-recovery"
                 ),
+                "microcontroller": SimpleNamespace(
+                    nvm=bytearray(4096), cpu=SimpleNamespace(uid=b"123456")
+                ),
             }
             with patch.dict(sys.modules, modules), patch("os.getenv", return_value=enabled):
                 runpy.run_path(str(ROOT / "circuitpython/boot.py"))

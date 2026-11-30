@@ -141,6 +141,76 @@ test("all durations, device selection, double tap prevention, and sign-out", asy
   await page.locator("#sign-out").click();
   await expect(page.locator("#controls")).toBeHidden();
 });
+async function refreshGateAccess(page) {
+  await page.locator("#account-menu-button").click();
+  await page.locator("#refresh").click();
+  await expect(page.locator("#controls")).toBeVisible();
+}
+async function expectNoGateMutations(page) {
+  expect(await page.evaluate(() => [window.__commands || [], window.__invitations || [], window.__adminChanges || []])).toEqual([[], [], []]);
+}
+test("last used gate survives access refresh, reload and a new page without reordering or sending commands", async ({page, context}) => {
+  await page.goto("/");
+  await expect(page.locator("#controls")).toBeVisible();
+  await page.locator("#device").selectOption("second-device");
+  await refreshGateAccess(page);
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  await page.reload();
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  const nextPage = await context.newPage();
+  await nextPage.goto("/");
+  await expect(nextPage.locator("#device")).toHaveValue("second-device");
+  expect(await nextPage.locator("#device option").evaluateAll(options => options.map(option => option.value))).toEqual(["test-device", "second-device"]);
+  await expectNoGateMutations(page);
+  await expectNoGateMutations(nextPage);
+});
+test("last used gate is isolated by UID across direct account changes and sign-out", async ({page}) => {
+  await page.goto("/");
+  await page.locator("#device").selectOption("second-device");
+  await page.evaluate(() => window.__setTestUser({uid: "other-operator", email: "other@example.test"}));
+  await expect(page.locator("#controls")).toBeVisible();
+  await expect(page.locator("#device")).toHaveValue("test-device");
+  await page.locator("#device").selectOption("second-device");
+  await page.evaluate(() => window.__setTestUser({uid: "test-operator", email: "operator@example.test"}));
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  await page.locator("#device").selectOption("test-device");
+  await page.evaluate(() => window.__setTestUser(null));
+  await expect(page.locator("#controls")).toBeHidden();
+  await page.evaluate(() => window.__setTestUser({uid: "other-operator", email: "other@example.test"}));
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  await expectNoGateMutations(page);
+});
+test("a revoked last used gate falls back to the first authorized gate and remembers the fallback", async ({page}) => {
+  await page.goto("/");
+  await page.locator("#device").selectOption("second-device");
+  await page.evaluate(() => window.__setTestDevices([{id: "test-device", name: "Garden gate"}]));
+  await refreshGateAccess(page);
+  await expect(page.locator("#device")).toHaveValue("test-device");
+  await page.reload();
+  await expect(page.locator("#device")).toHaveValue("test-device");
+  await expectNoGateMutations(page);
+});
+test("unavailable local storage keeps controls usable and preserves the in-session gate on refresh", async ({page}) => {
+  await page.addInitScript(() => {
+    const local = window.localStorage;
+    for (const method of ["getItem", "setItem"]) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function(...args) {
+        if (this === local) throw new DOMException("Storage blocked", "SecurityError");
+        return original.apply(this, args);
+      };
+    }
+  });
+  await page.goto("/");
+  await expect(page.locator("#controls")).toBeVisible();
+  await page.locator("#device").selectOption("second-device");
+  await refreshGateAccess(page);
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  await page.evaluate(() => window.__setTestUser({uid: "other-operator", email: "other@example.test"}));
+  await expect(page.locator("#device")).toHaveValue("test-device");
+  await expect(page.locator('[data-duration="60"]')).toBeEnabled();
+  await expectNoGateMutations(page);
+});
 test("offline app shell loads and never queues commands", async ({page, context, browserName}) => {
   test.skip(browserName !== "chromium", "Playwright service-worker support is Chromium-only; verify iOS offline launch manually.");
   await page.goto("/");
@@ -406,6 +476,35 @@ test("admin shows explicit missing observation without inferring installed targe
 
 const pairingCode = "a".repeat(64);
 const scanUrl = id => `/?device_id=${id}#pair=${pairingCode}`;
+
+test("an authorized QR scan overrides the remembered gate and becomes the next launch choice", async ({page}) => {
+  await page.goto("/");
+  await expect(page.locator("#controls")).toBeVisible();
+  await page.goto(scanUrl("second-device"));
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  await expect(page.locator("#device-onboarding")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#device")).toHaveValue("second-device");
+  expect(await page.evaluate(() => window.__claims || [])).toEqual([]);
+  await expectNoGateMutations(page);
+});
+test("completed registration overrides the remembered gate and persists only the new gate ID", async ({page}) => {
+  await page.addInitScript(() => { window.__scenario = "claim-success-existing"; });
+  await page.goto("/");
+  await page.locator("#device").selectOption("second-device");
+  await page.goto(scanUrl("ab12cd"));
+  await expect(page.locator("#device-onboarding")).toBeVisible();
+  await page.locator("#device-claim").click();
+  await expect(page.locator("#controls")).toBeVisible({timeout: 10000});
+  await expect(page.locator("#device")).toHaveValue("ab12cd");
+  expect(await page.evaluate(() => sessionStorage.getItem("drawbridge.pairing"))).toBeNull();
+  const stored = await page.evaluate(() => Object.values(localStorage));
+  expect(stored).toContain("ab12cd");
+  expect(stored.join(" ")).not.toContain(pairingCode);
+  await refreshGateAccess(page);
+  await expect(page.locator("#device")).toHaveValue("ab12cd");
+  await expectNoGateMutations(page);
+});
 
 test("QR registration requires confirmation even when the user already owns gates", async ({page}) => {
   await page.goto(scanUrl("AB12CD"));
@@ -786,4 +885,149 @@ test("admin Stats ignores a late response after refresh and a late person respon
   await expect(page.locator("#admin-view")).toBeHidden();
   expect(await page.evaluate(() => document.body.textContent.includes("private@example.test"))).toBe(false);
   expect(await page.evaluate(() => window.__commands || [])).toEqual([]);
+});
+
+async function photoFile(page, color = "#52665b", width = 2400, height = 1600) {
+  const data = await page.evaluate(({color, width, height}) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    canvas.getContext("2d").fillStyle = color;
+    canvas.getContext("2d").fillRect(0, 0, width, height);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }, {color, width, height});
+  return {name: "phone-photo.png", mimeType: "image/png", buffer: Buffer.from(data, "base64")};
+}
+async function editGatePhoto(page) {
+  await page.locator("#gate-photo-edit").click();
+  await expect(page.locator("#gate-photo-editor")).toBeVisible();
+}
+test("gate photo uploads a resized shared image, enlarges it, replaces and removes without a command", async ({page}) => {
+  await page.goto("/");
+  await expect(page.locator("#gate-photo-edit")).toHaveText("Add photo");
+  await editGatePhoto(page);
+  await expect(page.locator("#gate-photo-editor")).toContainText("everyone with access to this gate");
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  const image = page.locator("#gate-photo-image");
+  await expect(image).toBeVisible();
+  const uploaded = await page.evaluate(() => window.__photoUpdates[0]);
+  expect(uploaded.deviceId).toBe("test-device");
+  expect(uploaded.dataUrl).toMatch(/^data:image\/jpeg;base64,/);
+  expect(Buffer.from(uploaded.dataUrl.split(",")[1], "base64").length).toBeLessThanOrEqual(1024 * 1024);
+  const dimensions = await image.evaluate(img => [img.naturalWidth, img.naturalHeight]);
+  expect(dimensions).toEqual([1280, 853]);
+  await page.locator("#gate-photo-view").click();
+  await expect(page.locator("#gate-photo-dialog")).toBeVisible();
+  await page.locator("#gate-photo-close").click();
+  await expect(page.locator("#gate-photo-dialog img")).not.toHaveAttribute("src");
+  await page.evaluate(() => window.__setTestUser({uid: "other-photo-user", email: "other@example.test"}));
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("src", uploaded.dataUrl);
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page, "#bc6a26", 640, 480));
+  await expect.poll(() => page.evaluate(() => window.__photoUpdates.length)).toBe(2);
+  await expect(page.locator("#gate-photo-status")).toHaveText("Photo saved.");
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-remove").click();
+  await expect(image).toBeHidden();
+  await expect(page.locator("#gate-photo-edit")).toHaveText("Add photo");
+  expect(await page.evaluate(() => window.__photoUpdates.at(-1))).toEqual({deviceId: "test-device", dataUrl: null});
+  expect(await page.evaluate(() => Object.values(localStorage).some(value => value.includes("data:image")))).toBe(false);
+  await expectNoGateMutations(page);
+});
+test("gate photo clears immediately on selection and ignores late gate and account results", async ({page}) => {
+  await page.addInitScript(() => { window.__delayPhotoRead = true; });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => window.__photoReads?.length)).toBe(1);
+  await page.locator("#device").selectOption("second-device");
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect.poll(() => page.evaluate(() => window.__photoReads.length)).toBe(2);
+  await page.evaluate(() => window.__releasePhotoReads[0]({deviceId: "test-device", photo: {version: "old", dataUrl: "data:image/jpeg;base64,b2xk"}}));
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await page.evaluate(() => window.__setTestUser({uid: "other-user", email: "other@example.test"}));
+  await expect.poll(() => page.evaluate(() => window.__photoReads.length)).toBe(3);
+  await page.evaluate(() => window.__releasePhotoReads[1]({deviceId: "second-device", photo: {version: "old", dataUrl: "data:image/jpeg;base64,b2xk"}}));
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await page.evaluate(() => window.__setTestUser(null));
+  await page.evaluate(() => window.__releasePhotoReads[2]({deviceId: "test-device", photo: {version: "old", dataUrl: "data:image/jpeg;base64,b2xk"}}));
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator("#gate-photo-dialog img")).not.toHaveAttribute("src");
+  await expectNoGateMutations(page);
+});
+test("photo upload failures and unsupported files leave gate controls usable", async ({page}) => {
+  await page.goto("/");
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-file").setInputFiles({name: "gate.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>")});
+  await expect(page.locator("#gate-photo-status")).toContainText("JPEG, PNG or WebP");
+  expect(await page.evaluate(() => window.__photoUpdates || [])).toEqual([]);
+  await page.evaluate(() => { window.__failPhotoUpdate = true; });
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  await expect(page.locator("#gate-photo-status")).toContainText("Couldn't save");
+  await expect(page.locator('[data-duration="60"]')).toBeEnabled();
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expectNoGateMutations(page);
+});
+test("offline clears private photo and dialog, ignores pending uploads and reloads online", async ({page, context}) => {
+  await page.goto("/");
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  await expect(page.locator("#gate-photo-image")).toBeVisible();
+  await page.locator("#gate-photo-view").click();
+  await context.setOffline(true);
+  await expect(page.locator("#gate-photo-dialog")).toBeHidden();
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator("#gate-photo-edit")).toBeDisabled();
+  await context.setOffline(false);
+  await expect(page.locator("#gate-photo-image")).toBeVisible();
+  await editGatePhoto(page);
+  await page.evaluate(() => { window.__delayPhotoUpdate = true; });
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page, "#bc6a26"));
+  await expect.poll(() => page.evaluate(() => !!window.__releasePhotoUpdate)).toBe(true);
+  await context.setOffline(true);
+  await page.evaluate(() => window.__releasePhotoUpdate());
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator("#gate-photo-status")).not.toContainText("saved");
+  await expectNoGateMutations(page);
+});
+test("unauthorized users never fetch photos and denied reads do not block controls", async ({page}) => {
+  await page.addInitScript(() => { window.__scenario = "unauthorized"; });
+  await page.goto("/");
+  await expect(page.locator("#controls")).toBeHidden();
+  expect(await page.evaluate(() => window.__photoReads || [])).toEqual([]);
+  await page.addInitScript(() => { window.__scenario = "authorized"; window.__failPhotoRead = true; });
+  await page.reload();
+  await expect(page.locator("#gate-photo-status")).toContainText("Couldn't load");
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator('[data-duration="60"]')).toBeEnabled();
+  await expectNoGateMutations(page);
+});
+test("revoked photo update clears the previously visible private image", async ({page}) => {
+  await page.goto("/");
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  await expect(page.locator("#gate-photo-image")).toBeVisible();
+  await page.evaluate(() => { window.__denyPhotoUpdate = true; });
+  await editGatePhoto(page);
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page, "#bc6a26"));
+  await expect(page.locator("#gate-photo-status")).toContainText("Couldn't save");
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator('[data-duration="60"]')).toBeEnabled();
+});
+test("late photo upload cannot paint a different gate or a signed-out view", async ({page}) => {
+  await page.goto("/");
+  await editGatePhoto(page);
+  await page.evaluate(() => { window.__delayPhotoUpdate = true; });
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  await expect.poll(() => page.evaluate(() => !!window.__releasePhotoUpdate)).toBe(true);
+  await page.locator("#device").selectOption("second-device");
+  await page.evaluate(() => window.__releasePhotoUpdate());
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expect(page.locator("#gate-photo-status")).not.toContainText("saved");
+  await editGatePhoto(page);
+  await page.evaluate(() => { window.__releasePhotoUpdate = null; });
+  await page.locator("#gate-photo-file").setInputFiles(await photoFile(page));
+  await expect.poll(() => page.evaluate(() => !!window.__releasePhotoUpdate)).toBe(true);
+  await page.evaluate(() => window.__setTestUser(null));
+  await page.evaluate(() => window.__releasePhotoUpdate());
+  await expect(page.locator("#gate-photo-image")).not.toHaveAttribute("src");
+  await expectNoGateMutations(page);
 });

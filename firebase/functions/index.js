@@ -4,6 +4,7 @@ const {initializeApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const {createDeviceAccess} = require("./device-access.cjs");
+const {createGatePhotos} = require("./gate-photos.cjs");
 const {createEnrollment, createRegistrationHandler} = require("./enrollment.cjs");
 const {createEmqxClient} = require("./emqx.cjs");
 const {createController} = require("./controller.cjs");
@@ -40,6 +41,10 @@ function callable(handler) {
 }
 exports.listDevices = onCall(options, callable(controller.listDevices));
 exports.renameGate = onCall(options, callable(controller.renameGate));
+const gatePhotos = createGatePhotos({db: getFirestore()});
+exports.getGatePhoto = onCall(options, callable(gatePhotos.getGatePhoto));
+// Bound simultaneous image decoding within the 256 MiB instance.
+exports.updateGatePhoto = onCall({...options, concurrency: 1}, callable(gatePhotos.updateGatePhoto));
 exports.holdGate = onCall({...options, secrets: [username, password, ca]}, callable(controller.holdGate));
 const enrollment = createEnrollment({
   db: getFirestore(),

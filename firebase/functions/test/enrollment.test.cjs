@@ -329,3 +329,140 @@ test("maintenance stores only known optional board metadata without inferring it
   assert.equal(response.code, 200);
   assert.equal(f.db.get("devices/" + f.id).maintenance.boardId, board);
 });
+
+const FEATHER = "adafruit_feather_esp32s3_reverse_tft";
+const XIAO = "seeed_xiao_esp32_s3_sense";
+const autoMetadata = {app_version: "1.1.1", base_version: "1.0.16", board_id: FEATHER, ota_auto: true};
+function autoDevice(f, changes = {}) { return {...f.device, ...autoMetadata, ...changes}; }
+
+test("new registration privately provisions stable encrypted OTA identity with no firmware assignment", async () => {
+  const f = fixture(); await f.api.claim(f.request);
+  const first = await f.api.register(autoDevice(f));
+  assert.match(first.ota?.token || "", /^[a-f0-9]{64}$/);
+  assert.deepEqual(first.ota, {deviceId: f.id, boardId: FEATHER, token: first.ota.token});
+  const device = f.db.get("devices/" + f.id);
+  assert.equal(device.otaCredentialHash, digest(first.ota.token));
+  assert.equal(device.otaBoardId, FEATHER);
+  assert.deepEqual(device.firmwareTarget, {enabled: false, version: null, sequence: 1});
+  assert.equal(device.enabled, false);
+  const envelope = structuredClone(f.db.get("deviceEnrollments/" + f.id).envelope);
+  assert.deepEqual(await f.api.register(autoDevice(f)), first);
+  await f.api.register({...autoDevice(f), action: "complete"});
+  assert.deepEqual(await f.api.register(autoDevice(f)), first);
+  assert.deepEqual(f.db.get("deviceEnrollments/" + f.id).envelope, envelope);
+  assert.equal(f.calls.length, 1);
+  assert.equal(JSON.stringify([...f.db.records]).includes(first.ota.token), false);
+  for (const result of [await f.api.claim(f.request), await f.api.status(f.request)]) {
+    assert.equal(Object.hasOwn(result, "ota"), false);
+    assert.equal(JSON.stringify(result).includes(first.ota.token), false);
+  }
+});
+
+test("automatic OTA eligibility never infers opt-in, known boards or valid firmware metadata", async () => {
+  const cases = [{ota_auto: undefined}, {ota_auto: false}, {ota_auto: "true"}, {ota_auto: 1}, {board_id: undefined}, {board_id: "unknown"},
+    {board_id: {toString: "fake"}}, {base_version: "1.0.15"}, {base_version: "01.0.16"}, {base_version: "1.0.16/evil"},
+    {base_version: "9007199254740992.0.0"}, {app_version: undefined}, {app_version: "bad"}];
+  for (const changes of cases) {
+    const f = fixture(); await f.api.claim(f.request);
+    const result = await f.api.register(autoDevice(f, changes));
+    assert.equal(result.ota, undefined, JSON.stringify(changes));
+    assert.equal(f.db.get("devices/" + f.id).otaCredentialHash, undefined);
+    assert.equal(f.db.get("devices/" + f.id).firmwareTarget, undefined);
+  }
+  for (const device_id of ["../other", "a/b", {}, "x".repeat(65)]) {
+    const f = fixture(); await f.api.claim(f.request);
+    await assert.rejects(f.api.register({...autoDevice(f), device_id}), {publicCode: "invalid-argument"});
+    assert.equal(f.calls.length, 0);
+  }
+  const f = fixture(); await f.api.claim(f.request);
+  f.db.records.delete("devicePairingBindings/" + f.id);
+  await assert.rejects(f.api.register(autoDevice(f)), {publicCode: "failed-precondition"});
+  assert.equal(f.calls.length, 0);
+});
+
+test("registered upgraded boards get OTA over authenticated maintenance without rotating MQTT or existing targets", async () => {
+  const f = await registeredFixture(), target = {version: "1.1.0", enabled: true, sequence: 19};
+  // Existing targets without a hash are revocations; a genuinely new upgrade has no target.
+  const response = await f.api.register({...autoDevice(f), action: "maintenance"});
+  assert.match(response.ota?.token || "", /^[a-f0-9]{64}$/);
+  assert.equal(response.restartSetup, null);
+  const device = f.db.get("devices/" + f.id);
+  assert.equal(device.otaCredentialHash, digest(response.ota.token));
+  device.firmwareTarget = target;
+  const envelope = structuredClone(f.db.get("deviceEnrollments/" + f.id).envelope);
+  assert.deepEqual(await f.api.register({...autoDevice(f), action: "maintenance"}), response);
+  assert.equal((await f.api.register(autoDevice(f))).password, f.credentials.password);
+  assert.deepEqual(f.db.get("devices/" + f.id).firmwareTarget, target);
+  assert.deepEqual(f.db.get("deviceEnrollments/" + f.id).envelope, envelope);
+  assert.equal(f.calls.length, 1);
+  await assert.rejects(f.api.register({...autoDevice(f), action: "maintenance", device_secret: f.code}), {publicCode: "failed-precondition"});
+});
+
+test("manual OTA identities, revocation and server disable cannot be replaced by automatic registration", async () => {
+  for (const fields of [{otaCredentialHash: digest("manual-token"), otaBoardId: FEATHER}, {otaBoardId: FEATHER},
+    {firmwareTarget: {version: null, enabled: false, sequence: 8}}, {otaAutoDisabled: true}, {otaDisabled: true}]) {
+    const f = await registeredFixture(); Object.assign(f.db.get("devices/" + f.id), fields);
+    const before = structuredClone(f.db.get("devices/" + f.id));
+    const result = await f.api.register({...autoDevice(f), action: "maintenance"});
+    assert.equal(result.ota, undefined);
+    assert.equal((await f.api.register(autoDevice(f))).ota, undefined);
+    for (const key of ["otaCredentialHash", "otaBoardId", "firmwareTarget"]) assert.deepEqual(f.db.get("devices/" + f.id)[key], before[key]);
+  }
+});
+
+test("stale encrypted tokens, opt-out and board mismatch never escape or overwrite current enrollment", async () => {
+  for (const change of [device => delete device.otaCredentialHash, device => device.otaCredentialHash = digest("replacement"),
+    device => device.otaBoardId = XIAO, device => device.otaAutoDisabled = true]) {
+    const f = fixture(); await f.api.claim(f.request); const first = await f.api.register(autoDevice(f));
+    assert.ok(first.ota);
+    change(f.db.get("devices/" + f.id));
+    const before = structuredClone(f.db.get("devices/" + f.id));
+    assert.equal((await f.api.register(autoDevice(f))).ota, undefined);
+    assert.equal((await f.api.register({...autoDevice(f), action: "maintenance"})).ota, undefined);
+    for (const key of ["otaCredentialHash", "otaBoardId", "firmwareTarget"]) assert.deepEqual(f.db.get("devices/" + f.id)[key], before[key]);
+  }
+  const f = fixture(); await f.api.claim(f.request); const first = await f.api.register(autoDevice(f));
+  assert.ok(first.ota);
+  assert.equal((await f.api.register(autoDevice(f, {ota_auto: false}))).ota, undefined);
+  assert.equal((await f.api.register(autoDevice(f, {board_id: XIAO}))).ota, undefined);
+  assert.equal(f.db.get("devices/" + f.id).otaBoardId, FEATHER);
+});
+
+test("broker retries keep the same automatic OTA encrypted envelope", async () => {
+  const f = fixture(); await f.api.claim(f.request);
+  f.hooks.provision = async () => { throw new Error("uncertain"); };
+  await assert.rejects(f.api.register(autoDevice(f)), {publicCode: "unavailable"});
+  const envelope = structuredClone(f.db.get("deviceEnrollments/" + f.id).envelope);
+  f.hooks.provision = undefined;
+  const result = await f.api.register(autoDevice(f));
+  assert.ok(result.ota);
+  assert.deepEqual(f.db.get("deviceEnrollments/" + f.id).envelope, envelope);
+  assert.deepEqual(f.calls[0], f.calls[1]);
+});
+
+test("setup restart keeps automatic OTA identity and target behind its existing generation fence", async () => {
+  const f = fixture(); await f.api.claim(f.request); const first = await f.api.register(autoDevice(f));
+  assert.ok(first.ota);
+  await f.api.register({...autoDevice(f), action: "complete"});
+  const target = {version: "1.1.1", enabled: true, sequence: 23};
+  f.db.get("devices/" + f.id).firmwareTarget = target;
+  const envelope = structuredClone(f.db.get("deviceEnrollments/" + f.id).envelope), id = queueReset(f);
+  await f.api.register({...autoDevice(f), action: "restart_setup_complete", setup_reset_id: id});
+  await f.api.claim(f.request);
+  await assert.rejects(f.api.register(autoDevice(f)), {publicCode: "failed-precondition"});
+  assert.deepEqual(await f.api.register({...autoDevice(f), setup_reset_id: id}), first);
+  await f.api.register({...autoDevice(f), setup_reset_id: id, action: "complete"});
+  assert.deepEqual(f.db.get("devices/" + f.id).firmwareTarget, target);
+  assert.equal(f.db.get("devices/" + f.id).otaCredentialHash, digest(first.ota.token));
+  assert.deepEqual(f.db.get("deviceEnrollments/" + f.id).envelope, envelope);
+  assert.equal(f.calls.length, 1);
+});
+
+test("private HTTP forwards explicit automatic OTA request metadata", async () => {
+  const f = fixture(); await f.api.claim(f.request);
+  const handler = createRegistrationHandler(f.api);
+  const response = {set() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }};
+  await handler({method: "POST", body: autoDevice(f)}, response);
+  assert.equal(response.code, 200);
+  assert.match(response.body.ota?.token || "", /^[a-f0-9]{64}$/);
+});

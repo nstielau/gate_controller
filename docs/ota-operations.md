@@ -1,12 +1,15 @@
 # OTA and administrator operations
 
-The implementation is opt-in for XIAO ESP32S3 (`seeed_xiao_esp32_s3_sense`)
-and Reverse TFT Feather (`adafruit_feather_esp32s3_reverse_tft`) on CircuitPython
-10. Each board is enrolled and assigned an approved version individually.
-Publishing/importing a release never advances device targets. The new Feather
-application is 1.1.0/API2 with USB base 1.0.15 and compatibility loader 1.1.0.
-Legacy XIAO API1 releases remain unchanged. Do not infer field qualification
-from host tests; current bench evidence and remaining checks are below.
+Supported boards are XIAO ESP32S3 (`seeed_xiao_esp32_s3_sense`) and Reverse TFT
+Feather (`adafruit_feather_esp32s3_reverse_tft`) on CircuitPython 10. With USB
+base **1.0.16**, trusted QR registration automatically prepares OTA by default;
+firmware versions are still assigned to each board explicitly. A new target is
+paused and unassigned, so registration does not install a release. Publishing or
+importing a release never advances device targets. The source application is
+1.1.1/API2, base 1.0.16, compatibility loader 1.1.0. Existing installed pairs and
+legacy XIAO API1 releases remain unchanged until deliberately updated. Do not
+infer field qualification from host tests; bench evidence and pending checks
+are recorded separately.
 
 Device `b3640c` is enrolled and opted in (`OTA_ENABLED = 1`). It installed and
 confirmed release 1.0.0 over TLS as sequence 2. Deliberate syntax-error,
@@ -83,9 +86,36 @@ idle; each download chunk services MQTT/outputs and aborts when a hold arrives.
 DNS/TLS/socket calls can still block briefly, as with existing MQTT connection
 attempts. Timers are software serviced, not hard real-time electrical limits.
 
-## Initial enrollment and physical recovery
+## Automatic enrollment with base 1.0.16
 
-Prepare a disconnected bench board first. Current installation requires one
+Install the USB bundle and physically bind the board once with
+`make device-pairing-enroll PORT=/dev/cu.usbmodem...`. Connect Wi-Fi, scan its
+secure QR and complete registration. The device receives its random private OTA
+token in the TLS response authenticated by its pairing proof, saves it in NVM,
+and activates OTA only after registration acknowledgment is durable and no hold
+is active. The server stores only the token hash in the device record; its
+retryable credential envelope is encrypted. Browser responses contain no token.
+A registered board upgraded by USB can receive the same enrollment through idle
+maintenance without registering again. This still requires its trusted binding.
+
+`OTA_ENABLED = 0` explicitly disables automatic enrollment/activation. Existing
+settings-based enrollment and tokens keep precedence. Missing credentials with
+prior OTA metadata are treated as revoked, and explicit server opt-out markers
+are respected. Automatic enrollment never replaces an existing identity or
+changes an existing firmware target. Setup restart preserves the OTA identity,
+slots and sequence floor, while still requiring a fresh registration ACK.
+
+Activation deliberately hard-resets at idle after draining MQTT and rechecking
+the physical lease. It never resets because a network operation failed or during
+an OTA trial. A physical maintenance boot remains USB-writable until the next
+intentional hard reset, including when D1/D9 was held before initial enrollment.
+An OTA application update cannot install this base; existing boards require one
+USB update to gain the default behavior.
+
+## Legacy/manual enrollment and physical recovery
+
+For bases through 1.0.15 or deliberate settings-based provisioning, prepare a
+disconnected bench board first. Initial installation requires one
 USB deployment, because old firmware has no updater.
 
 ```sh

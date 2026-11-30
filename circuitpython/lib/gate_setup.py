@@ -34,8 +34,11 @@ def cleared_setup_config(config, reset_id):
     reset_id = valid_reset_id(reset_id)
     if config.get("setup_reset_id") != reset_id or config.get("setup_reset_pending") is not True:
         raise ValueError("setup reset acknowledgment mismatch")
-    return {"pairing_secret": validate_pairing_secret(config.get("pairing_secret")),
-            "setup_reset_id": reset_id, "registration_pending": True, "wifi_networks": []}
+    result = {"pairing_secret": validate_pairing_secret(config.get("pairing_secret")),
+              "setup_reset_id": reset_id, "registration_pending": True, "wifi_networks": []}
+    if "ota" in config:
+        result["ota"] = dict(config["ota"])
+    return result
 
 
 class ButtonEdge:

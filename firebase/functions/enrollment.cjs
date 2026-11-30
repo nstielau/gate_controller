@@ -13,6 +13,11 @@ function supportsRestartSetupVersion(value) {
   const [major, minor, patch] = value.split(".").map(Number);
   return major > 1 || (major === 1 && (minor > 0 || patch >= 13));
 }
+function supportsAutomaticOta(request) {
+  if (request.ota_auto !== true || !knownBoard(request.board_id) || !validVersion(request.app_version) || !validVersion(request.base_version)) return false;
+  const [major, minor, patch] = request.base_version.split(".").map(Number);
+  return major > 1 || (major === 1 && (minor > 0 || patch >= 16));
+}
 function exactDeviceTopics(device, id) {
   return device?.commandTopic === `gate/v1/devices/${id}/command` && device?.statusTopic === `gate/v1/devices/${id}/status`;
 }
@@ -166,6 +171,29 @@ function createEnrollment({db, broker, now = Date.now, randomBytes = cryptoRando
     const key = hash(id + ":" + code);
     const context = id + ":" + key;
     const time = now(), attemptId = randomBytes(16).toString("hex");
+    const automaticOta = supportsAutomaticOta(request);
+    const newOta = () => ({deviceId: id, boardId: request.board_id, token: randomBytes(32).toString("hex")});
+    const validOta = ota => ota?.deviceId === id && knownBoard(ota.boardId) && HEX_SECRET.test(ota.token || "");
+    const otaFields = ota => ({otaCredentialHash: hash(ota.token), otaBoardId: ota.boardId,
+      firmwareTarget: {enabled: false, version: null, sequence: 1}});
+    // Every path calls this only after binding, proof and generation checks.
+    // A stored envelope is not authority to restore a revoked/replaced identity.
+    function credentialsFor(tx, record, device) {
+      const credentials = decrypt(record.envelope, secret, context), stored = credentials.ota;
+      delete credentials.ota;
+      const reset = device?.setupReset;
+      if (!automaticOta || device?.otaAutoDisabled === true || device?.otaDisabled === true ||
+          (reset && request.setup_reset_id !== reset.id) ||
+          (device?.otaBoardId && device.otaBoardId !== request.board_id)) return credentials;
+      if (device?.otaCredentialHash) {
+        if (validOta(stored) && stored.boardId === request.board_id && device.otaBoardId === stored.boardId && hash(stored.token) === device.otaCredentialHash) credentials.ota = stored;
+      } else if (!stored && !device?.otaBoardId && !Object.hasOwn(device || {}, "firmwareTarget") && (!reset || reset.state === "complete")) {
+        credentials.ota = newOta();
+        tx.update(enrollmentRef(id), {envelope: encrypt(credentials, secret, context, randomBytes)});
+        tx.update(deviceRef(id), otaFields(credentials.ota));
+      }
+      return credentials;
+    }
     const reservation = await db.runTransaction(async tx => {
       const [claimDoc, deviceDoc, enrollmentDoc, binding] = await tx.getAll(claimRef(key), deviceRef(id), enrollmentRef(id), bindingRef(id));
       if (!bindingMatches(binding, code)) fail("failed-precondition", "Device registration is unavailable.");
@@ -182,8 +210,10 @@ function createEnrollment({db, broker, now = Date.now, randomBytes = cryptoRando
             update.maintenance = {appVersion: request.app_version, baseVersion: request.base_version, lastSeenAtMs: time, supportsRestartSetup: true,
               ...(request.board_id !== undefined ? {boardId: request.board_id} : {})};
           }
+          const credentials = credentialsFor(tx, record, device);
           tx.update(deviceRef(id), update);
-          return {response: {deviceId: id, restartSetup: reset ? {id: reset.id, state: reset.state} : null}};
+          return {response: {deviceId: id, restartSetup: reset ? {id: reset.id, state: reset.state} : null,
+            ...(credentials.ota ? {ota: credentials.ota} : {})}};
         }
         if (!reset || reset.id !== request.setup_reset_id || !["pending", "awaiting_setup"].includes(reset.state)) fail("failed-precondition", "Device registration is unavailable.");
         if (reset.state === "pending") {
@@ -200,7 +230,7 @@ function createEnrollment({db, broker, now = Date.now, randomBytes = cryptoRando
         if (action === "provision" && ["awaiting_setup", "provisioning"].includes(reset.state)) {
           if (!record || record.setupResetId !== reset.id || !["awaiting_setup", "ready"].includes(record.state) ||
               !currentResetClaim(claimDoc.data(), device, reset.id, time)) fail("failed-precondition", "Device registration is unavailable.");
-          const credentials = decrypt(record.envelope, secret, context);
+          const credentials = credentialsFor(tx, record, device);
           if (reset.state === "awaiting_setup") {
             tx.update(enrollmentRef(id), {state: "ready"});
             tx.update(deviceRef(id), {enrollmentState: "provisioning", setupReset: {...reset, state: "provisioning", provisioningAtMs: time}});
@@ -226,20 +256,25 @@ function createEnrollment({db, broker, now = Date.now, randomBytes = cryptoRando
         }
         return {complete: true};
       }
-      if (record && ["ready", "registered"].includes(record.state)) return {credentials: decrypt(record.envelope, secret, context)};
+      if (record && ["ready", "registered"].includes(record.state)) return {credentials: credentialsFor(tx, record, device)};
       if (deviceDoc.exists) fail("failed-precondition", "Device registration is unavailable.");
       if (!record) {
         if (!claimDoc.exists || claimDoc.data().state !== "pending" || claimDoc.data().expiresAtMs <= time) {
           fail("failed-precondition", "Device registration is unavailable.");
         }
         const credentials = {deviceId: id, username: `gate-${id}`, password: randomBytes(24).toString("hex"), brokerHost, brokerPort,
-          commandTopic: `gate/v1/devices/${id}/command`, statusTopic: `gate/v1/devices/${id}/status`};
+          commandTopic: `gate/v1/devices/${id}/command`, statusTopic: `gate/v1/devices/${id}/status`,
+          ...(automaticOta ? {ota: newOta()} : {})};
         record = {claimKey: key, uid: claimDoc.data().uid, nickname: claimDoc.data().nickname, state: "provisioning",
           envelope: encrypt(credentials, secret, context, randomBytes), createdAtMs: time};
       } else if (record.attemptId && record.provisioningAtMs + PROVISIONING_LEASE_MS > time) {
         fail("unavailable", "Device registration is temporarily unavailable. Try again.");
       }
       const credentials = decrypt(record.envelope, secret, context);
+      if (automaticOta && !credentials.ota) {
+        credentials.ota = newOta();
+        record.envelope = encrypt(credentials, secret, context, randomBytes);
+      }
       tx.set(enrollmentRef(id), {...record, attemptId, provisioningAtMs: time});
       tx.update(claimRef(key), {state: "provisioning"});
       return {credentials, provision: true};
@@ -252,16 +287,21 @@ function createEnrollment({db, broker, now = Date.now, randomBytes = cryptoRando
       // Every attempt uses the durable encrypted credential identity. Never delete
       // it on an uncertain outcome: a concurrent/stale worker may have succeeded.
       await broker.provision({username, password, commandTopic, statusTopic});
-      await db.runTransaction(async tx => {
+      reservation.credentials = await db.runTransaction(async tx => {
         const [enrollmentDoc, deviceDoc, binding] = await tx.getAll(enrollmentRef(id), deviceRef(id), bindingRef(id));
         const record = enrollmentDoc.data();
-        if (!bindingMatches(binding, code) || !record || record.attemptId !== attemptId || deviceDoc.exists) fail("unavailable", "Device registration is temporarily unavailable. Try again.");
+        if (!bindingMatches(binding, code) || !record || record.claimKey !== key || record.attemptId !== attemptId || deviceDoc.exists) fail("unavailable", "Device registration is temporarily unavailable. Try again.");
+        const credentials = decrypt(record.envelope, secret, context);
+        const ota = validOta(credentials.ota) ? credentials.ota : null;
         tx.set(deviceRef(id), {
           id, name: record.nickname || id, enabled: false, enrollmentState: "provisioning", allowedUsers: [record.uid],
           commandTopic, statusTopic, mqttUsername: username, credentialVersion: 1,
           provisionedAtMs: now(), holdCount: 0, activeHold: null, pendingCommandId: null,
+          ...(ota ? otaFields(ota) : {}),
         });
         tx.update(enrollmentRef(id), {state: "ready", attemptId: null, provisioningAtMs: null});
+        if (!automaticOta || ota?.boardId !== request.board_id) delete credentials.ota;
+        return credentials;
       });
     } catch {
       try {
@@ -290,7 +330,7 @@ function createRegistrationHandler(service) {
     try {
       const body = request.body && typeof request.body === "object" ? request.body : {};
       const result = await service.register({device_id: body.device_id ?? body.deviceId, device_secret: body.device_secret, action: body.action,
-        setup_reset_id: body.setup_reset_id, app_version: body.app_version, base_version: body.base_version, board_id: body.board_id});
+        setup_reset_id: body.setup_reset_id, app_version: body.app_version, base_version: body.base_version, board_id: body.board_id, ota_auto: body.ota_auto});
       return response.status(200).json(result);
     } catch (error) {
       const status = error?.publicCode === "unavailable" ? 503 : 400;
