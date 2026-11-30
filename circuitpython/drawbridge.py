@@ -6,7 +6,7 @@ This interface is a coding boundary, not a Python security sandbox.
 
 import json
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 APP_API_VERSION = 2
 
 
@@ -319,9 +319,9 @@ class ReverseTFT:
 
         group = self._brand_group()
         for text, x, y, scale, color in (
-            ("Join Wi-Fi", 10, 46, 2, 0x173F35),
-            (ssid, 10, 70, 1, 0x173F35),
-            ("Then open", 10, 94, 1, 0x66736B),
+            ("Join Wi-Fi", 10, 39, 1, 0x66736B),
+            (ssid[:11], 10, 60, 2, 0x173F35),
+            (ssid[11:], 10, 88, 2, 0x173F35),
             ("192.168.4.1", 10, 119, 2, 0x173F35),
         ):
             group.append(

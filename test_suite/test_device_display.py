@@ -78,7 +78,7 @@ class DisplayTests(unittest.TestCase):
     def test_boot_setup_and_notices_match_status_theme_with_larger_instructions(self):
         for method, args, primary in (
             ("show_boot", (), "Starting..."),
-            ("show_setup", ("Gate-Setup-ab12cd",), "Join Wi-Fi"),
+            ("show_setup", ("Gate-Setup-ab12cd",), "Gate-Setup-"),
             ("show_notice", ("Restarting setup", "Confirming with server"), "Restarting setup"),
         ):
             with self.subTest(screen=method):
@@ -95,7 +95,11 @@ class DisplayTests(unittest.TestCase):
             group, bitmaps, palettes = self.render_onboarding("show_setup", "Gate-Setup-ab12cd")
         labels = self.assert_onboarding_theme_and_bounds(group, bitmaps, palettes)
         qr.assert_called_once_with("http://192.168.4.1")
-        self.assertIn("Gate-Setup-ab12cd", labels)
+        self.assertIn("Gate-Setup-", labels)
+        self.assertIn("ab12cd", labels)
+        self.assertEqual(labels["Gate-Setup-"].scale, 2)
+        self.assertEqual(labels["ab12cd"].scale, 2)
+        self.assertLessEqual(labels["Gate-Setup-"].x + len("Gate-Setup-") * 12, 150)
         self.assertIn("Join Wi-Fi first", labels)
         self.assertEqual(labels["192.168.4.1"].scale, 2)
         ip_right = labels["192.168.4.1"].x + len("192.168.4.1") * 12
